@@ -1,0 +1,159 @@
+version: '3.8'
+
+services:
+  # ========================
+  # Bases de datos SQL Server
+  # ========================
+  
+  customers-sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: customers-sql-dev
+    environment:
+      ACCEPT_EULA: "Y"
+      SA_PASSWORD: "Your_password123"
+      MSSQL_PID: "Express"
+    ports:
+      - "1433:1433"
+    volumes:
+      - customers-sqlserverdata-dev:/var/opt/mssql
+    networks:
+      - microservices-network
+
+  products-sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: products-sql-dev
+    environment:
+      ACCEPT_EULA: "Y"
+      SA_PASSWORD: "Your_password123"
+      MSSQL_PID: "Express"
+    ports:
+      - "1434:1433"
+    volumes:
+      - products-sqlserverdata-dev:/var/opt/mssql
+    networks:
+      - microservices-network
+
+  orders-sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: orders-sql-dev
+    environment:
+      ACCEPT_EULA: "Y"
+      SA_PASSWORD: "Your_password123"
+      MSSQL_PID: "Express"
+    ports:
+      - "1435:1433"
+    volumes:
+      - orders-sqlserverdata-dev:/var/opt/mssql
+    networks:
+      - microservices-network
+      
+  # ========================
+  # Microservicios .NET 8
+  # ========================
+  
+  customers-api:
+    build:
+      context: .
+      dockerfile: src/Customers.Api/Dockerfile
+    container_name: customers-api-dev
+    depends_on:
+      - customers-sqlserver
+    ports:
+      - "5001:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:80
+      - ConnectionStrings__DefaultConnection=Server=customers-sqlserver,1433;Database=CustomersDb;User Id=sa;Password=Your_password123;TrustServerCertificate=true;MultipleActiveResultSets=true
+    networks:
+      - microservices-network
+    restart: on-failure
+
+  products-api:
+    build:
+      context: .
+      dockerfile: src/Products.Api/Dockerfile
+    container_name: products-api-dev
+    depends_on:
+      - products-sqlserver
+    ports:
+      - "5002:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:80
+      - ConnectionStrings__DefaultConnection=Server=products-sqlserver,1433;Database=ProductsDb;User Id=sa;Password=Your_password123;TrustServerCertificate=true;MultipleActiveResultSets=true
+    networks:
+      - microservices-network
+    restart: on-failure
+
+  orders-api:
+    build:
+      context: .
+      dockerfile: src/OrderService.Api/Dockerfile
+    container_name: orders-api-dev
+    depends_on:
+      - orders-sqlserver
+    ports:
+      - "5003:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:80
+      - ConnectionStrings__DefaultConnection=Server=orders-sqlserver,1433;Database=OrdersDb;User Id=sa;Password=Your_password123;TrustServerCertificate=true;MultipleActiveResultSets=true
+    networks:
+      - microservices-network
+    restart: on-failure
+
+  # ========================
+  # API Gateway
+  # ========================
+  
+  apigateway:
+    build:
+      context: .
+      dockerfile: src/ApiGateway/Dockerfile
+    container_name: apigateway-dev
+    depends_on:
+      - customers-api
+      - products-api
+      - orders-api
+    ports:
+      - "5000:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:80
+    networks:
+      - microservices-network
+
+  # ========================
+  # Frontend Blazor Web
+  # ========================
+  frontend-web:
+    build:
+      context: .
+      dockerfile: src/Frontend.Web/Dockerfile
+    container_name: frontend-web-dev
+    depends_on:
+      - apigateway
+    ports:
+      - "5004:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:80
+      - ApiGateway__BaseUrl=http://apigateway   # para que consuma la API Gateway dentro de la red docker
+    networks:
+      - microservices-network
+    restart: on-failure
+
+# ========================
+# Networks
+# ========================
+networks:
+  microservices-network:
+    driver: bridge
+
+# ========================
+# Volúmenes persistentes
+# ========================
+volumes:
+  customers-sqlserverdata-dev:
+  products-sqlserverdata-dev:
+  orders-sqlserverdata-dev:

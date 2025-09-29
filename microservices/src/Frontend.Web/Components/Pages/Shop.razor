@@ -1,0 +1,553 @@
+@using Frontend.Application.Interfaces;
+@using Frontend.Domain.Entities;
+@page "/shop"
+@rendermode InteractiveServer
+@inject ICustomerService CustomerService
+@inject IProductService ProductService
+@inject IOrderService OrderService
+@inject Blazored.Toast.Services.IToastService Toast
+@inject IJSRuntime JSRuntime
+@inject NavigationManager Navigation
+
+<div class="container mt-4">
+    <h1 class="mb-4 text-center">🛍️ Tienda</h1>
+
+
+    <div class="card mb-4">
+        <div class="card-header bg-primary text-white">Registrar Cliente</div>
+        <div class="card-body">
+            <div class="row g-2">
+                <div class="col-md-3">
+                    <input class="form-control" @bind="newCustomer.Name" @bind:event="oninput" placeholder="Nombre" />
+                </div>
+                <div class="col-md-3">
+                    <input class="form-control" @bind="newCustomer.Email" @bind:event="oninput" placeholder="Email" />
+                </div>
+                <div class="col-md-4">
+                    <input class="form-control" @bind="newCustomer.Address" @bind:event="oninput" placeholder="Dirección" />
+                </div>
+                <div class="col-md-2 d-grid">
+                    <button class="btn btn-success" @onclick="CreateCustomer" disabled="@isLoading">
+                        @if (isLoading)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2" role="status"></span>
+                        }
+                        Registrar
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (customers.Any())
+    {
+        <div class="card mb-4">
+            <div class="card-header bg-secondary text-white">Clientes Registrados</div>
+            <ul class="list-group list-group-flush">
+                @foreach (var c in customers)
+                {
+                    <li class="list-group-item d-flex justify-content-between align-items-center @(selectedCustomer?.Id == c.Id ? "bg-light" : "")"
+                        @key="c.Id">
+                        <span>
+                            <strong>@(c.Name ?? "Sin nombre")</strong> (@(c.Email ?? "Sin email"))
+                            @if (!string.IsNullOrEmpty(c.Address))
+                            {
+                                <br><small class="text-muted">@c.Address</small>
+                            }
+                        </span>
+                        <button class="btn btn-sm @(selectedCustomer?.Id == c.Id ? "btn-success" : "btn-outline-primary")" 
+                                @onclick="() => SelectCustomer(c)"
+                                @onclick:preventDefault="true"
+                                disabled="@isLoading">
+                            @(selectedCustomer?.Id == c.Id ? "✓ Seleccionado" : "Seleccionar")
+                        </button>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+
+ 
+    <div class="card mb-4">
+        <div class="card-header bg-info text-white">Productos Disponibles</div>
+        <div class="card-body p-0">
+           <table class="table table-striped mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Nombre</th>
+                        <th>Precio</th>
+                        <th>Stock</th>
+                        <th>Cantidad</th>
+                        <th>Acción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in products)
+                    {
+                        <tr @key="p.Id">
+                            <td><strong>@p.Name</strong></td>
+                            <td><span class="text-success fw-bold">@p.Price.ToString("C")</span></td>
+                            <td>
+                                <span class="badge @(p.StockQuantity > 0 ? "bg-success" : "bg-danger")">
+                                    @p.StockQuantity
+                                </span>
+                            </td>
+                            <td style="width:120px;">
+                                <input type="number" 
+                                       class="form-control form-control-sm"
+                                       min="1" 
+                                       max="@p.StockQuantity" 
+                                       @bind="quantities[p.Id]"
+                                       @bind:event="oninput"
+                                       disabled="@(p.StockQuantity == 0)" />
+                            </td>
+                            <td>
+                                <button class="btn btn-sm btn-outline-success" 
+                                        @onclick="() => AddToCart(p)"
+                                        @onclick:preventDefault="true"
+                                        disabled="@(p.StockQuantity == 0 || isLoading)">
+                                    @(p.StockQuantity == 0 ? "Sin Stock" : "Agregar")
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+ 
+    @if (cart.Any())
+    {
+        <div class="card mb-4">
+            <div class="card-header bg-warning d-flex justify-content-between align-items-center">
+                <span>🛒 Carrito de Compras</span>
+                <span class="badge bg-dark">@cart.Count item(s)</span>
+            </div>
+            <ul class="list-group list-group-flush">
+                @foreach (var item in cart)
+                {
+                    <li class="list-group-item d-flex justify-content-between align-items-center"
+                        @key="@($"{item.ProductId}-{item.ProductName}")">
+                        <div>
+                            <strong>@item.ProductName</strong><br>
+                            <small class="text-muted">@item.Quantity x @item.UnitPrice.ToString("C")</small>
+                        </div>
+                        <div class="text-end">
+                            <span class="text-success fw-bold">@item.Subtotal.ToString("C")</span>
+                            <button class="btn btn-sm btn-outline-danger ms-2" 
+                                    @onclick="() => RemoveFromCart(item)"
+                                    @onclick:preventDefault="true"
+                                    title="Eliminar del carrito">
+                                ❌
+                            </button>
+                        </div>
+                    </li>
+                }
+            </ul>
+            <div class="card-footer d-flex justify-content-between align-items-center">
+                <div>
+                    <strong>Total: <span class="text-success">@GetCartTotal().ToString("C")</span></strong>
+                </div>
+                <div>
+                    <button class="btn btn-outline-secondary me-2" 
+                            @onclick="ClearCart"
+                            @onclick:preventDefault="true"
+                            disabled="@isLoading">
+                        Limpiar Carrito
+                    </button>
+                    <button class="btn btn-primary" 
+                            @onclick="CreateOrder"
+                            @onclick:preventDefault="true"
+                            disabled="@(selectedCustomer == null || isLoading)">
+                        @if (isLoading)
+                        {
+                            <span class="spinner-border spinner-border-sm me-2" role="status"></span>
+                        }
+                        @(selectedCustomer == null ? "Selecciona Cliente" : "Crear Orden")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (selectedCustomer != null)
+    {
+        <div class="card">
+            <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+                <span>📋 Historial de Órdenes - @selectedCustomer.Name</span>
+                <span class="badge bg-light text-dark">@orders.Count orden(es)</span>
+            </div>
+            @if (orders.Any())
+            {
+                <ul class="list-group list-group-flush">
+                    @foreach (var o in orders.OrderByDescending(x => x.Date))
+                    {
+                        <li class="list-group-item" @key="o.Id">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <strong>Orden #@o.Id.ToString().Substring(0, 8)...</strong><br>
+                                    <small class="text-muted">@o.Date.ToString("dd/MM/yyyy HH:mm")</small>
+                                </div>
+                                <span class="text-success fw-bold">@o.Total.ToString("C")</span>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <div class="card-body text-center text-muted">
+                    <p>Este cliente no tiene órdenes registradas aún.</p>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private Customer newCustomer = new();
+    private List<Customer> customers = new();
+    private Customer? selectedCustomer;
+
+    private List<Product> products = new();
+    private Dictionary<Guid, int> quantities = new();
+
+    private List<OrderItem> cart = new();
+    private List<Order> orders = new();
+    
+    private bool isLoading = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadInitialData();
+    }
+
+    private async Task LoadInitialData()
+    {
+        isLoading = true;
+        StateHasChanged(); 
+        
+        try
+        {
+            
+            var customersTask = CustomerService.GetCustomersAsync();
+            var productsTask = ProductService.GetProductsAsync();
+
+            await Task.WhenAll(customersTask, productsTask);
+
+            customers = customersTask.Result.ToList();
+            products = productsTask.Result.ToList();
+
+            foreach (var p in products)
+            {
+                quantities[p.Id] = 1;
+            }
+
+            await InvokeAsync(() =>
+            {
+                Toast.ShowInfo($"✅ Datos cargados: {customers.Count} clientes, {products.Count} productos");
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ Error LoadInitialData: {ex}");
+            await InvokeAsync(() =>
+            {
+                Toast.ShowError($"Error al cargar datos iniciales: {ex.Message}");
+                StateHasChanged();
+            });
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged(); 
+        }
+    }
+
+    private async Task CreateCustomer()
+    {
+        if (string.IsNullOrWhiteSpace(newCustomer.Name))
+        {
+            await InvokeAsync(() => Toast.ShowWarning("⚠️ El nombre es requerido"));
+            return;
+        }
+        
+        if (string.IsNullOrWhiteSpace(newCustomer.Email))
+        {
+            await InvokeAsync(() => Toast.ShowWarning("⚠️ El email es requerido"));
+            return;
+        }
+
+        
+        if (customers.Any(c => c.Email.Equals(newCustomer.Email, StringComparison.OrdinalIgnoreCase)))
+        {
+            await InvokeAsync(() => Toast.ShowWarning("⚠️ Ya existe un cliente con ese email"));
+            return;
+        }
+
+        isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            Console.WriteLine($"🔍 Datos a enviar: Name={newCustomer.Name}, Email={newCustomer.Email}, Address={newCustomer.Address}");
+            
+            var customerToCreate = new Customer
+            {
+                Name = newCustomer.Name,
+                Email = newCustomer.Email,
+                Address = newCustomer.Address,
+                RegisteredAt = DateTime.UtcNow
+            };
+            
+            var created = await CustomerService.CreateCustomerAsync(customerToCreate);
+            
+            Console.WriteLine($"✅ Cliente creado exitosamente: ID={created.Id}");
+            
+            await InvokeAsync(() =>
+            {
+                Toast.ShowSuccess($"🎉 Cliente {created.Name} registrado exitosamente");
+                StateHasChanged();
+            });
+
+        
+            await Task.Delay(1000); 
+            await ReloadPage();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ Error CreateCustomer: {ex}");
+            await InvokeAsync(() =>
+            {
+                Toast.ShowError($"❌ Error al registrar cliente: {ex.Message}");
+                StateHasChanged();
+            });
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+   
+    private async Task ReloadPage()
+    {
+        try
+        {
+            
+            await JSRuntime.InvokeVoidAsync("location.reload", true);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"❌ Error al recargar página con JS: {ex.Message}");
+            
+            
+            Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+        }
+    }
+
+    private async Task SelectCustomer(Customer customer)
+    {
+        Console.WriteLine($"🔍 SelectCustomer: {customer.Name} (ID: {customer.Id})");
+        
+        orders.Clear();
+        selectedCustomer = customer;
+        StateHasChanged();
+        
+        await InvokeAsync(() => Toast.ShowInfo($"👤 Cliente {customer.Name} seleccionado"));
+        
+        await LoadOrders();
+    }
+
+    private async Task LoadOrders()
+    {
+        if (selectedCustomer == null) return;
+
+        isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+                      
+            var customerOrders = await OrderService.GetOrdersByCustomerAsync(selectedCustomer.Id);
+            orders = customerOrders.ToList();
+            
+            Console.WriteLine($"✅ {orders.Count} órdenes cargadas para {selectedCustomer.Name}");
+            
+            await InvokeAsync(() =>
+            {
+                Toast.ShowInfo($"📋 {orders.Count} órdenes cargadas");
+                StateHasChanged();
+            });
+        }
+        catch (Exception ex)
+        {
+           
+            await InvokeAsync(() =>
+            {
+                Toast.ShowError($"❌ Error al cargar órdenes: {ex.Message}");
+                StateHasChanged();
+            });
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task AddToCart(Product product)
+    {
+                
+        if (!quantities.ContainsKey(product.Id))
+        {
+            await InvokeAsync(() => Toast.ShowError("❌ Error: Cantidad no definida"));
+            return;
+        }
+
+        var qty = quantities[product.Id];
+        
+        if (qty <= 0)
+        {
+            await InvokeAsync(() => Toast.ShowWarning("⚠️ La cantidad debe ser mayor a 0"));
+            return;
+        }
+        
+        if (qty > product.StockQuantity)
+        {
+            await InvokeAsync(() => Toast.ShowWarning($"⚠️ Cantidad solicitada ({qty}) excede el stock disponible ({product.StockQuantity})"));
+            return;
+        }
+
+        
+        var existingItem = cart.FirstOrDefault(c => c.ProductId == product.Id);
+        if (existingItem != null)
+        {
+            existingItem.Quantity += qty;
+            await InvokeAsync(() =>
+            {
+                Toast.ShowSuccess($"🔄 Cantidad actualizada: {existingItem.Quantity} x {product.Name}");
+                StateHasChanged();
+            });
+        }
+        else
+        {
+            var orderItem = new OrderItem
+            {
+                ProductId = product.Id,
+                ProductName = product.Name,
+                UnitPrice = product.Price,
+                Quantity = qty
+            };
+            
+            cart.Add(orderItem);
+            await InvokeAsync(() =>
+            {
+                Toast.ShowSuccess($"✅ {qty} x {product.Name} agregado al carrito");
+                StateHasChanged();
+            });
+        }        
+    }
+
+    private async Task RemoveFromCart(OrderItem item)
+    {
+        cart.Remove(item);
+        await InvokeAsync(() =>
+        {
+            Toast.ShowInfo($"🗑️ {item.ProductName} eliminado del carrito");
+            StateHasChanged();
+        });
+    }
+
+    private async Task ClearCart()
+    {
+        var itemCount = cart.Count;
+        cart.Clear();
+        await InvokeAsync(() =>
+        {
+            Toast.ShowInfo($"🗑️ Carrito limpiado ({itemCount} items eliminados)");
+            StateHasChanged();
+        });
+    }
+
+    private decimal GetCartTotal()
+    {
+        return cart.Sum(c => c.Subtotal);
+    }
+
+    private async Task CreateOrder()
+    {
+        
+        if (selectedCustomer == null)
+        {
+            await InvokeAsync(() => Toast.ShowWarning("⚠️ Debes seleccionar un cliente antes de crear una orden"));
+            return;
+        }
+
+        if (!cart.Any())
+        {
+            await InvokeAsync(() => Toast.ShowWarning("⚠️ El carrito está vacío"));
+            return;
+        }
+
+        isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            var created = await OrderService.CreateOrderAsync(selectedCustomer.Id, cart);
+            
+            Console.WriteLine($"✅ Orden creada exitosamente: ID={created.Id}");
+            
+            orders.Add(created);
+            cart.Clear();
+            
+            await InvokeAsync(() =>
+            {
+                Toast.ShowSuccess($"🎉 Orden creada exitosamente - Total: {created.Total:C}");
+                StateHasChanged();
+            });
+            
+            await RefreshProducts();
+        }
+        catch (Exception ex)
+        {
+            await InvokeAsync(() =>
+            {
+                Toast.ShowError($"❌ Error al crear la orden: {ex.Message}");
+                StateHasChanged();
+            });
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task RefreshProducts()
+    {
+        try
+        {
+            var updatedProducts = await ProductService.GetProductsAsync();
+            products = updatedProducts.ToList();
+            
+            foreach (var p in products)
+            {
+                if (!quantities.ContainsKey(p.Id))
+                {
+                    quantities[p.Id] = 1;
+                }
+            }
+            
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"⚠️ Error al actualizar productos: {ex.Message}");
+        }
+    }
+}

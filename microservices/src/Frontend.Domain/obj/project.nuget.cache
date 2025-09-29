@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "dgSpecHash": "G5onFafzwes=",
+  "success": true,
+  "projectFilePath": "/home/nico/Descargas/Trabajo Final Micro Servicios/microservices/src/Frontend.Domain/Frontend.Domain.csproj",
+  "expectedPackageFiles": [
+    "/home/nico/.nuget/packages/microsoft.netcore.app.ref/8.0.15/microsoft.netcore.app.ref.8.0.15.nupkg.sha512",
+    "/home/nico/.nuget/packages/microsoft.aspnetcore.app.ref/8.0.15/microsoft.aspnetcore.app.ref.8.0.15.nupkg.sha512"
+  ],
+  "logs": []
+}
